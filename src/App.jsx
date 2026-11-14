@@ -525,11 +525,28 @@ const exportReportToExcel = (reportTitle, dataRows, filenamePrefix = 'Report') =
   const [auditLogs, setAuditLogs] = usePersistentState('linoli_audit_logs', []);
   const [cancelledTickets, setCancelledTickets] = usePersistentState('linoli_cancelled_tickets', []);
   // Persistent sequential counters for sequential numbering
-  const [seqCounters, setSeqCounters] = usePersistentState('linoli_seq_counters', {
+  const [seqCounters, setSeqCounters] = usePersistentState('lc_pos_seq_counters', {
     order: 1,
     invoice: 1,
-    cashOut: 1
+    cashOut: 1,
+    token: 1,
+    tokenDate: getLocalDateStr()
   });
+
+  // Helper to generate sequential Token 1, 2, 3... that resets daily
+  const getNextTokenNumber = () => {
+    const today = getLocalDateStr();
+    const isSameDay = seqCounters.tokenDate === today;
+    const nextToken = isSameDay ? (seqCounters.token || 1) : 1;
+
+    setSeqCounters(prev => ({
+      ...prev,
+      token: nextToken + 1,
+      tokenDate: today
+    }));
+
+    return nextToken;
+  };
   const [vendorBills, setVendorBills] = usePersistentState('linoli_vendor_bills', []);
   const [addVendorBillModalOpen, setAddVendorBillModalOpen] = useState(false);
   const [vendorBillForm, setVendorBillForm] = useState({
@@ -2241,18 +2258,21 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
       const barItems = newlyAddedOrIncremented.filter(i => i.department === 'Bar');
 
       if (kitchenItems.length > 0 || barItems.length > 0) {
+        const addonToken = getNextTokenNumber();
         triggerAutoPrint({
           type: 'KOT_BOT_DISPATCH',
           data: {
             order: {
               ...updatedOrder,
+              sentDate: getLocalDateStr(),
               sentAt: nowTime,
+              tokenNumber: addonToken,
               isAddon: true
             },
             kitchenItems,
             barItems
           }
-        }, `${updatedOrder.tableName || updatedOrder.table} Add-on KOT/BOT Auto-Printed`);
+        }, `${updatedOrder.tableName || updatedOrder.table} Add-on KOT/BOT • Token #${addonToken}`);
       }
     }
 
@@ -2274,9 +2294,12 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
     // CASE B: Standard New Order Creation
     // =========================================================================
     const newOrderId = getNextOrderNumber();
+    const newToken = getNextTokenNumber();
 
     const orderPayload = {
       orderId: newOrderId,
+      tokenNumber: newToken,
+      sentDate: getLocalDateStr(),
       mode: orderMode,
       tableId: orderMode === 'DINING' ? selectedTable.id : null,
       tableName: orderMode === 'DINING' ? selectedTable.name : takeawayInfo.token,
@@ -10852,18 +10875,36 @@ const percentage = totalCategorySpend > 0
           <>
             {/* 1. KOT / BOT Order & Add-On Dispatch Slip */}
             {activePrintSlip.type === 'KOT_BOT_DISPATCH' && (
-              <div className="space-y-4">
+              <div className="space-y-4 font-mono">
+                {/* KITCHEN ORDER TICKET (KOT) */}
                 {activePrintSlip.data.kitchenItems?.length > 0 && (
-                  <div className="border-b-2 border-dashed border-slate-800 pb-3 text-center">
-                    <p className="font-black text-xs">
-                      {activePrintSlip.data.order?.isAddon ? '** KITCHEN ADD-ON TICKET (KOT) **' : '** KITCHEN ORDER TICKET (KOT) **'}
+                  <div className="border-b-2 border-dashed border-black pb-3 text-center">
+                    <p className="font-black text-xs uppercase">
+                      {activePrintSlip.data.order?.isAddon
+                        ? '** KITCHEN ADD-ON (KOT) **'
+                        : '** KITCHEN ORDER TICKET (KOT) **'}
                     </p>
-                    <p className="font-bold text-xs mt-1">{activePrintSlip.data.order.tableName}</p>
-                    <p className="text-[10px]">Time: {activePrintSlip.data.order.sentAt}</p>
-                    <div className="text-left py-2 space-y-1">
+
+                    {/* Prominent Token Box */}
+                    <div className="my-1.5 py-1 border-y-2 border-black">
+                      <p className="font-black text-base tracking-wider">
+                        TOKEN #{activePrintSlip.data.order?.tokenNumber || 1}
+                      </p>
+                    </div>
+
+                    <p className="font-black text-sm">{activePrintSlip.data.order.tableName}</p>
+                    <p className="text-[11px] font-bold mt-0.5">
+                      Order: #{activePrintSlip.data.order.orderId}
+                    </p>
+                    <p className="text-[10px]">
+                      Date: {activePrintSlip.data.order.sentDate || getLocalDateStr()} &bull; Time: {activePrintSlip.data.order.sentAt}
+                    </p>
+                    <p className="text-[10px]">Server: {activePrintSlip.data.order.server}</p>
+
+                    <div className="text-left py-2 mt-2 border-t border-dashed border-black space-y-1.5">
                       {activePrintSlip.data.kitchenItems.map((item, idx) => (
                         <div key={idx}>
-                          <p className="font-bold">{item.qty}x {item.name}</p>
+                          <p className="font-bold text-xs">{item.qty}x {item.name}</p>
                           {item.notes && <p className="text-[10px] pl-2 italic">&gt; {item.notes}</p>}
                         </div>
                       ))}
@@ -10871,17 +10912,35 @@ const percentage = totalCategorySpend > 0
                   </div>
                 )}
 
+                {/* BAR ORDER TICKET (BOT) */}
                 {activePrintSlip.data.barItems?.length > 0 && (
-                  <div className="border-b-2 border-dashed border-slate-800 pb-3 text-center">
-                    <p className="font-black text-xs">
-                      {activePrintSlip.data.order?.isAddon ? '** BAR ADD-ON TICKET (BOT) **' : '** BAR ORDER TICKET (BOT) **'}
+                  <div className="border-b-2 border-dashed border-black pb-3 text-center">
+                    <p className="font-black text-xs uppercase">
+                      {activePrintSlip.data.order?.isAddon
+                        ? '** BAR ADD-ON (BOT) **'
+                        : '** BAR ORDER TICKET (BOT) **'}
                     </p>
-                    <p className="font-bold text-xs mt-1">{activePrintSlip.data.order.tableName}</p>
-                    <p className="text-[10px]">Time: {activePrintSlip.data.order.sentAt}</p>
-                    <div className="text-left py-2 space-y-1">
+
+                    {/* Prominent Token Box */}
+                    <div className="my-1.5 py-1 border-y-2 border-black">
+                      <p className="font-black text-base tracking-wider">
+                        TOKEN #{activePrintSlip.data.order?.tokenNumber || 1}
+                      </p>
+                    </div>
+
+                    <p className="font-black text-sm">{activePrintSlip.data.order.tableName}</p>
+                    <p className="text-[11px] font-bold mt-0.5">
+                      Order: #{activePrintSlip.data.order.orderId}
+                    </p>
+                    <p className="text-[10px]">
+                      Date: {activePrintSlip.data.order.sentDate || getLocalDateStr()} &bull; Time: {activePrintSlip.data.order.sentAt}
+                    </p>
+                    <p className="text-[10px]">Server: {activePrintSlip.data.order.server}</p>
+
+                    <div className="text-left py-2 mt-2 border-t border-dashed border-black space-y-1.5">
                       {activePrintSlip.data.barItems.map((item, idx) => (
                         <div key={idx}>
-                          <p className="font-bold">{item.qty}x {item.name}</p>
+                          <p className="font-bold text-xs">{item.qty}x {item.name}</p>
                           {item.notes && <p className="text-[10px] pl-2 italic">&gt; {item.notes}</p>}
                         </div>
                       ))}
