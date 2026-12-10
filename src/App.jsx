@@ -2490,9 +2490,8 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
     overtimeRate = 0,
     salaryAdvance = 0,
     otherDeductions = 0,
-    // Attendance & Leave Metrics
-    standardWorkingDays = 26,
-    workedDays = 26,
+    standardWorkingDays = 30,
+    workedDays = 30,
     paidLeaves = 0,
     unpaidLeaves = 0,
     holidaysCount = 0,
@@ -2504,7 +2503,7 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
     const pool = Number(serviceChargeBonus) || 0;
     const bonus = Number(incentiveBonus) || 0;
 
-    // Sri Lankan Standard Overtime: (Basic Salary / 360) * 1.5
+    // 1. Sri Lankan Standard Overtime: (Basic Salary / 360) * 1.5
     const computedHourlyOtRate = Number(((basic / 360) * 1.5).toFixed(2));
     const effectiveOtRate = computedHourlyOtRate > 0 ? computedHourlyOtRate : (Number(overtimeRate) || 0);
     const ot = Number(((Number(overtimeHours) || 0) * effectiveOtRate).toFixed(2));
@@ -2512,31 +2511,39 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
     const advance = Number(salaryAdvance) || 0;
     const otherDed = Number(otherDeductions) || 0;
 
-    const stdDays = Math.max(1, Number(standardWorkingDays) || 26);
-    const unpdLeaves = Number(unpaidLeaves) || 0;
+    // 2. Prorate Basic Salary Directly by Worked Days + Paid Leaves + Holidays
+    const stdDays = Math.max(1, Number(standardWorkingDays) || 30);
+    const actualDays = Math.max(0, Number(workedDays) || 0);
+    const pdLeaves = Math.max(0, Number(paidLeaves) || 0);
+    const holidays = Math.max(0, Number(holidaysCount) || 0);
+    const unpdLeaves = Math.max(0, Number(unpaidLeaves) || 0);
 
-    // Prorated daily rate for unpaid leaves deduction
     const perDayBasicRate = Number((basic / stdDays).toFixed(2));
-    const unpaidLeaveDeduction = Number((perDayBasicRate * unpdLeaves).toFixed(2));
+    const payableDays = Math.max(0, Math.min(stdDays, actualDays + pdLeaves + holidays - unpdLeaves));
+    const absentDays = Math.max(0, stdDays - payableDays);
 
-    // EPF Base Earnings (Basic + BRA + Allowances)
-    const epfLiableEarnings = Number((basic + bra + allowances).toFixed(2));
+    // Earned Basic = (Basic / Standard Days) * Payable Days
+    const earnedBasic = Number((perDayBasicRate * payableDays).toFixed(2));
+    const unpaidLeaveDeduction = Number((basic - earnedBasic).toFixed(2));
 
-    // EPF/ETF calculations
+    // 3. EPF Base Earnings (Earned Basic + BRA + Allowances)
+    const epfLiableEarnings = Number((earnedBasic + bra + allowances).toFixed(2));
+
     const epfEmployee = epfEtfEnabled ? Number((epfLiableEarnings * 0.08).toFixed(2)) : 0;
     const epfEmployer = epfEtfEnabled ? Number((epfLiableEarnings * 0.12).toFixed(2)) : 0;
     const etfEmployer = epfEtfEnabled ? Number((epfLiableEarnings * 0.03).toFixed(2)) : 0;
     const totalEpfFund = Number((epfEmployee + epfEmployer).toFixed(2));
 
-    // Gross, Deductions, and Net
-    const grossEarnings = Number((basic + bra + allowances + pool + bonus + ot).toFixed(2));
-    const totalDeductions = Number((epfEmployee + advance + unpaidLeaveDeduction + otherDed).toFixed(2));
+    // 4. Gross Earnings uses earnedBasic (NOT full basic)
+    const grossEarnings = Number((earnedBasic + bra + allowances + pool + bonus + ot).toFixed(2));
+    const totalDeductions = Number((epfEmployee + advance + otherDed).toFixed(2));
     const netSalary = Number((grossEarnings - totalDeductions).toFixed(2));
     const costToCompany = Number((grossEarnings + epfEmployer + etfEmployer).toFixed(2));
 
     return {
       epfEtfEnabled,
       basic,
+      earnedBasic,
       bra,
       allowances,
       epfLiableEarnings,
@@ -2550,12 +2557,14 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
       overtimePay: ot,
       salaryAdvance: advance,
       unpaidLeaveDeduction,
+      absentDays,
+      payableDays,
       perDayBasicRate,
       standardWorkingDays: stdDays,
-      workedDays: Number(workedDays) || 0,
-      paidLeaves: Number(paidLeaves) || 0,
+      workedDays: actualDays,
+      paidLeaves: pdLeaves,
       unpaidLeaves: unpdLeaves,
-      holidaysCount: Number(holidaysCount) || 0,
+      holidaysCount: holidays,
       shortShiftsCount: Number(shortShiftsCount) || 0,
       grossEarnings,
       totalDeductions,
@@ -13479,10 +13488,17 @@ const percentage = totalCategorySpend > 0
 
                   {/* LIVE BREAKDOWN PREVIEW */}
                   <div className="p-3.5 bg-slate-900 text-white rounded-2xl space-y-1.5 text-xs font-mono">
+                    <div className="flex justify-between text-slate-300">
+                      <span>
+                        Earned Basic ({breakdown.payableDays}/{breakdown.standardWorkingDays}d @ {settings.currency} {breakdown.perDayBasicRate.toFixed(2)}/d):
+                      </span>
+                      <span>{settings.currency} {breakdown.earnedBasic.toFixed(2)}</span>
+                    </div>
+
                     {Number(payrollInputForm.overtimeHours) > 0 && (
                       <div className="flex justify-between text-sky-400">
                         <span>
-                          Overtime 1.5x ({payrollInputForm.overtimeHours}h @ {settings.currency} {breakdown.overtimeRate?.toFixed(2)}/hr):
+                          Overtime 1.5x ({payrollInputForm.overtimeHours}h @ {settings.currency} {breakdown.overtimeRate.toFixed(2)}/hr):
                         </span>
                         <span>+{settings.currency} {breakdown.overtimePay.toFixed(2)}</span>
                       </div>
