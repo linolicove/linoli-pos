@@ -2503,7 +2503,12 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
     const allowances = Number(otherAllowances) || 0;
     const pool = Number(serviceChargeBonus) || 0;
     const bonus = Number(incentiveBonus) || 0;
-    const ot = (Number(overtimeHours) || 0) * (Number(overtimeRate) || 0);
+
+    // Sri Lankan Standard Overtime: (Basic Salary / 360) * 1.5
+    const computedHourlyOtRate = Number(((basic / 360) * 1.5).toFixed(2));
+    const effectiveOtRate = computedHourlyOtRate > 0 ? computedHourlyOtRate : (Number(overtimeRate) || 0);
+    const ot = Number(((Number(overtimeHours) || 0) * effectiveOtRate).toFixed(2));
+
     const advance = Number(salaryAdvance) || 0;
     const otherDed = Number(otherDeductions) || 0;
 
@@ -2541,6 +2546,7 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
       totalEpfFund,
       serviceChargeBonus: pool,
       incentiveBonus: bonus,
+      overtimeRate: effectiveOtRate,
       overtimePay: ot,
       salaryAdvance: advance,
       unpaidLeaveDeduction,
@@ -13473,6 +13479,15 @@ const percentage = totalCategorySpend > 0
 
                   {/* LIVE BREAKDOWN PREVIEW */}
                   <div className="p-3.5 bg-slate-900 text-white rounded-2xl space-y-1.5 text-xs font-mono">
+                    {Number(payrollInputForm.overtimeHours) > 0 && (
+                      <div className="flex justify-between text-sky-400">
+                        <span>
+                          Overtime 1.5x ({payrollInputForm.overtimeHours}h @ {settings.currency} {breakdown.overtimeRate?.toFixed(2)}/hr):
+                        </span>
+                        <span>+{settings.currency} {breakdown.overtimePay.toFixed(2)}</span>
+                      </div>
+                    )}
+
                     <div className="flex justify-between text-slate-400">
                       <span>Gross Earnings:</span>
                       <span>{settings.currency} {breakdown.grossEarnings.toFixed(2)}</span>
