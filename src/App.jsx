@@ -486,6 +486,8 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loginPinInput, setLoginPinInput] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [clockKioskMode, setClockKioskMode] = useState(false);
+  const [clockKioskNotice, setClockKioskNotice] = useState(null);
   const [activeTab, setActiveTab] = useState('pos');
   const [reportSubTab, setReportSubTab] = useState('Daily Overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -2581,6 +2583,69 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
     const latest = userTodayLogs[userTodayLogs.length - 1];
     return { clockedIn: !latest.clockOutTime, log: latest };
   };
+  const handleTimeClockPin = (pinVal) => {
+    const found = staffList.find(s => s.pin === pinVal);
+    if (!found) {
+      setLoginError('Invalid 4-digit PIN. Please try again.');
+      setLoginPinInput('');
+      return;
+    }
+
+    const now = new Date();
+    const todayStr = getLocalDateStr(now);
+    const nowTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const { clockedIn, log } = getStaffClockStatus(found.id);
+
+    if (clockedIn && log) {
+      // Clock Out
+      const start = new Date(`${todayStr} ${log.clockInTime}`);
+      const diffHours = Math.max(0.1, Number(((now - start) / (1000 * 60 * 60)).toFixed(2)));
+      const updatedLog = {
+        ...log,
+        clockOutTime: nowTime,
+        clockOutISO: now.toISOString(),
+        totalHours: diffHours,
+        overtimeHours: diffHours > 8 ? Number((diffHours - 8).toFixed(2)) : 0,
+        isOvertime: diffHours > 8,
+        status: 'COMPLETED'
+      };
+      setAttendanceLogs(prev => prev.map(a => a.id === log.id ? updatedLog : a));
+      setClockKioskNotice({
+        type: 'OUT',
+        name: found.name,
+        time: nowTime,
+        detail: `Clocked Out • ${diffHours} hrs worked today`
+      });
+    } else {
+      // Clock In
+      const newLog = {
+        id: `ATT-${todayStr.replace(/-/g, '')}-${found.id}-${Date.now().toString().slice(-4)}`,
+        date: todayStr,
+        staffId: found.id,
+        staffName: found.name,
+        role: found.role,
+        clockInTime: nowTime,
+        clockInISO: now.toISOString(),
+        clockOutTime: null,
+        clockOutISO: null,
+        totalHours: 0,
+        overtimeHours: 0,
+        isOvertime: false,
+        status: 'ON_DUTY'
+      };
+      setAttendanceLogs(prev => [newLog, ...(Array.isArray(prev) ? prev : [])]);
+      setClockKioskNotice({
+        type: 'IN',
+        name: found.name,
+        time: nowTime,
+        detail: 'Clocked In • Have a great shift!'
+      });
+    }
+
+    setLoginPinInput('');
+    setLoginError('');
+    setTimeout(() => setClockKioskNotice(null), 4000);
+  };
 
   if (!isAuthenticated) {
     return (
@@ -2599,6 +2664,49 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
               Terminal Ready • Enter PIN
             </div>
           </div>
+          {/* Mode Toggle: POS Login vs Time Clock Only */}
+          <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-2xl bg-[#070b14] p-1 border border-zinc-800">
+            <button
+              type="button"
+              onClick={() => {
+                setClockKioskMode(false);
+                setLoginPinInput('');
+                setLoginError('');
+              }}
+              className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                !clockKioskMode ? 'bg-[#ff5500] text-white' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              POS Login
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setClockKioskMode(true);
+                setLoginPinInput('');
+                setLoginError('');
+              }}
+              className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                clockKioskMode ? 'bg-emerald-600 text-white' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              Clock In / Out
+            </button>
+          </div>
+
+          {/* Instant Clock Confirmation Banner */}
+          {clockKioskNotice && (
+            <div className={`mt-3 p-3 rounded-2xl border text-center text-xs font-bold ${
+              clockKioskNotice.type === 'IN'
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+            }`}>
+              <p>{clockKioskNotice.name}</p>
+              <p className="font-mono text-[11px] opacity-90 mt-0.5">
+                {clockKioskNotice.detail} ({clockKioskNotice.time})
+              </p>
+            </div>
+          )}
 
           <div className="mt-6 flex flex-col items-center">
             <div className="flex h-12 w-full items-center justify-center rounded-2xl border border-zinc-800 bg-[#070b14] px-4">
@@ -2628,7 +2736,10 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
                   if (loginPinInput.length < 4) {
                     const next = loginPinInput + num;
                     setLoginPinInput(next);
-                    if (next.length === 4) handlePinSubmit(next);
+                    if (next.length === 4) {
+  if (clockKioskMode) handleTimeClockPin(next);
+  else handlePinSubmit(next);
+}
                   }
                 }}
                 className="flex h-12 items-center justify-center rounded-2xl border border-zinc-800 bg-[#10192b] text-base font-bold text-white hover:bg-zinc-800 active:scale-95 transition-all"
@@ -2649,7 +2760,10 @@ const unsubShift = subscribeToCloud('current_shift', (remoteShift) => {
                 if (loginPinInput.length < 4) {
                   const next = loginPinInput + '0';
                   setLoginPinInput(next);
-                  if (next.length === 4) handlePinSubmit(next);
+                  if (next.length === 4) {
+                    if (clockKioskMode) handleTimeClockPin(next);
+                    else handlePinSubmit(next);
+                  }
                 }
               }}
               className="flex h-12 items-center justify-center rounded-2xl border border-zinc-800 bg-[#10192b] text-base font-bold text-white hover:bg-zinc-800 active:scale-95 transition-all"
