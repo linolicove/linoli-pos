@@ -68,7 +68,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs
 const ROLE_PERMISSIONS = {
   Administrator: ['pos', 'kds', 'bar', 'billing', 'tables', 'stock', 'recipes', 'shifts', 'reports', 'menu_admin', 'accounting','vendor_bills','payroll', 'staff', 'settings'],
   Manager: ['pos', 'kds', 'bar', 'billing', 'tables', 'stock', 'recipes', 'shifts', 'reports', 'menu_admin','payroll', 'settings'],
-  Cashier: ['pos', 'billing', 'tables', 'shifts','recipes'],
+  Cashier: ['pos', 'billing', 'tables', 'shifts','recipes','menu_admin'],
   'Kitchen Chef': ['kds'],
   Bartender: ['bar'],
   Accountant: ['stock', 'reports','payroll', 'accounting'],
